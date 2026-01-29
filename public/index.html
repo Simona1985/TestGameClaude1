@@ -1,0 +1,1803 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Lighthouse of Lost Souls - A Sierra-Style Adventure</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background-color: #000000;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            font-family: 'Courier New', monospace;
+        }
+
+        #game-container {
+            background-color: #000055;
+            border: 4px solid #AAAAAA;
+            padding: 8px;
+            box-shadow: 0 0 20px rgba(85, 85, 255, 0.5);
+        }
+
+        #title-bar {
+            background: linear-gradient(to right, #0000AA, #000055);
+            color: #FFFF55;
+            padding: 4px 8px;
+            font-size: 14px;
+            text-align: center;
+            border-bottom: 2px solid #AAAAAA;
+            text-shadow: 2px 2px #000000;
+        }
+
+        #game-screen {
+            display: flex;
+            flex-direction: column;
+        }
+
+        #scene-canvas {
+            border: 2px solid #555555;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+        }
+
+        #info-panel {
+            display: flex;
+            background-color: #000000;
+            border: 2px solid #555555;
+            border-top: none;
+        }
+
+        #text-area {
+            flex: 2;
+            padding: 8px;
+            color: #AAAAAA;
+            font-size: 13px;
+            line-height: 1.4;
+            height: 120px;
+            overflow-y: auto;
+            border-right: 2px solid #555555;
+        }
+
+        #inventory-panel {
+            flex: 1;
+            padding: 8px;
+            color: #55FF55;
+            font-size: 12px;
+        }
+
+        #inventory-panel h3 {
+            color: #FFFF55;
+            margin-bottom: 4px;
+            font-size: 12px;
+        }
+
+        #inventory-list {
+            list-style: none;
+            font-size: 11px;
+        }
+
+        #inventory-list li {
+            padding: 1px 0;
+        }
+
+        #parser-container {
+            background-color: #000055;
+            padding: 8px;
+            border: 2px solid #555555;
+            border-top: none;
+            display: flex;
+            align-items: center;
+        }
+
+        #parser-prompt {
+            color: #55FFFF;
+            margin-right: 8px;
+            font-size: 14px;
+        }
+
+        #parser-input {
+            flex: 1;
+            background-color: #000000;
+            border: 1px solid #555555;
+            color: #FFFFFF;
+            font-family: 'Courier New', monospace;
+            font-size: 14px;
+            padding: 4px 8px;
+            outline: none;
+        }
+
+        #parser-input:focus {
+            border-color: #55FFFF;
+        }
+
+        #score-display {
+            color: #FFFF55;
+            font-size: 12px;
+            padding: 4px 8px;
+            background-color: #000055;
+            text-align: right;
+            border: 2px solid #555555;
+            border-top: none;
+        }
+
+        .highlight {
+            color: #55FFFF;
+        }
+
+        .warning {
+            color: #FF5555;
+        }
+
+        .success {
+            color: #55FF55;
+        }
+
+        #help-hint {
+            color: #555555;
+            font-size: 10px;
+            text-align: center;
+            padding: 4px;
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <div id="title-bar">✦ THE LIGHTHOUSE OF LOST SOULS ✦</div>
+        <div id="game-screen">
+            <canvas id="scene-canvas" width="640" height="320"></canvas>
+            <div id="info-panel">
+                <div id="text-area">
+                    <p>Loading...</p>
+                </div>
+                <div id="inventory-panel">
+                    <h3>◈ INVENTORY ◈</h3>
+                    <ul id="inventory-list">
+                        <li>(empty)</li>
+                    </ul>
+                </div>
+            </div>
+            <div id="parser-container">
+                <span id="parser-prompt">▶</span>
+                <input type="text" id="parser-input" placeholder="Type command here..." autofocus>
+            </div>
+            <div id="score-display">Score: 0 of 100 | Moves: 0</div>
+            <div id="help-hint">Type HELP for commands | LOOK to examine | INVENTORY to check items</div>
+        </div>
+    </div>
+
+    <script>
+// ============================================================================
+// THE LIGHTHOUSE OF LOST SOULS
+// A Sierra-Style Adventure Game
+// ============================================================================
+
+// EGA Color Palette (16 colors)
+const EGA = {
+    BLACK: '#000000',
+    BLUE: '#0000AA',
+    GREEN: '#00AA00',
+    CYAN: '#00AAAA',
+    RED: '#AA0000',
+    MAGENTA: '#AA00AA',
+    BROWN: '#AA5500',
+    LIGHT_GRAY: '#AAAAAA',
+    DARK_GRAY: '#555555',
+    LIGHT_BLUE: '#5555FF',
+    LIGHT_GREEN: '#55FF55',
+    LIGHT_CYAN: '#55FFFF',
+    LIGHT_RED: '#FF5555',
+    LIGHT_MAGENTA: '#FF55FF',
+    YELLOW: '#FFFF55',
+    WHITE: '#FFFFFF'
+};
+
+// Game State
+const game = {
+    currentRoom: 'lighthouse_exterior',
+    inventory: [],
+    score: 0,
+    moves: 0,
+    flags: {
+        hasReadJournal: false,
+        hasMetFisherman: false,
+        caveRevealed: false,
+        ghostCalmed: false,
+        fatherFreed: false,
+        lighthouseLit: false,
+        doorUnlocked: false,
+        gotFishermanStory: false,
+        lanternLit: false,
+        foundSecretCompartment: false,
+        talkedToGhost: false,
+        triedToSwim: 0
+    },
+    gameOver: false,
+    won: false
+};
+
+// Room Definitions
+const rooms = {
+    lighthouse_exterior: {
+        name: "Lighthouse Exterior",
+        description: "You stand before the towering Widow's Point Lighthouse. Its beacon is dark against the stormy sky. The old wooden door looks sturdy but weathered. A worn DOORMAT lies at the entrance. To the EAST, a rocky path leads to the beach. To the WEST, you can see the village.",
+        exits: { east: 'rocky_beach', west: 'village_square', north: 'lighthouse_ground' },
+        items: ['doormat'],
+        examine: {
+            lighthouse: "The lighthouse looms 60 feet above you, its white paint peeling in the salt air. The lamp room at the top is dark - no light has shone here for three nights now.",
+            door: "A heavy oak door with iron bindings. It appears to be locked.",
+            doormat: "A tattered doormat that reads 'Welcome Weary Sailors'. It looks like it could be lifted.",
+            sky: "Storm clouds roll across the sky. You can hear distant thunder. Ships will be in danger tonight without the lighthouse.",
+            mat: "A tattered doormat that reads 'Welcome Weary Sailors'. It looks like it could be lifted."
+        }
+    },
+    rocky_beach: {
+        name: "Rocky Beach",
+        description: "Jagged rocks line this desolate stretch of coast. Waves crash violently against the shore. You see a tangle of old SEAWEED piled against the cliff face. An old ROWBOAT lies overturned nearby. The lighthouse path is to the WEST.",
+        exits: { west: 'lighthouse_exterior', north: 'sea_cave' },
+        items: ['seaweed', 'shell'],
+        examine: {
+            rocks: "Sharp, barnacle-covered rocks. Many ships have met their doom here when the lighthouse goes dark.",
+            seaweed: "A large mass of dried seaweed and driftwood piled against the cliff. It looks like it's been here a while. You notice a dark opening behind it...",
+            rowboat: "Your father's old rowboat, 'The Marina' - named after you. It's seen better days.",
+            boat: "Your father's old rowboat, 'The Marina' - named after you. It's seen better days.",
+            waves: "The churning sea looks deadly. Swimming would be suicide.",
+            sea: "The churning sea looks deadly. Swimming would be suicide.",
+            shell: "A beautiful spiral seashell with an iridescent interior. Old Tom the fisherman collects these.",
+            cave: "You can barely make out a dark opening in the cliff, but the seaweed is blocking access.",
+            cliff: "The cliff face is sheer and wet. There seems to be an opening behind that pile of seaweed."
+        }
+    },
+    sea_cave: {
+        name: "Sea Cave Entrance",
+        description: "A dark cave mouth yawns before you. The sound of dripping water echoes from within. The air smells of salt and something... else. Something old. You'll need a light source to go deeper. The beach is to the SOUTH. The cave continues NORTH into darkness.",
+        exits: { south: 'rocky_beach', north: 'cave_depths' },
+        items: [],
+        examine: {
+            cave: "The cave stretches into impenetrable darkness. Without a light, you'd be hopelessly lost.",
+            walls: "The walls are slick with moisture and covered in strange markings - they look ancient.",
+            markings: "Crude symbols carved into the rock. They depict ships, waves, and ghostly figures guiding sailors.",
+            water: "Puddles of seawater dot the cave floor. You can hear dripping deeper within.",
+            darkness: "The darkness ahead is absolute. You'll need a lantern to proceed safely."
+        }
+    },
+    cave_depths: {
+        name: "Cave Depths",
+        description: "Your lantern reveals a massive cavern. In the center, an ethereal blue glow emanates from a ghostly figure hovering above a natural stone altar. Beside the altar, you see your FATHER, seemingly frozen in place, his eyes closed. An old OIL CANISTER sits near the wall. The exit is to the SOUTH.",
+        exits: { south: 'sea_cave' },
+        items: ['oil'],
+        examine: {
+            ghost: "The ghost of a old sea captain, his form flickering like candlelight. His face shows eternal sorrow. He seems to be guarding your father.",
+            father: "Your father stands motionless, as if caught in a dream. His chest rises and falls slowly - he's alive, but trapped in some kind of trance.",
+            altar: "A natural stone formation smoothed by centuries of water. Strange symbols are carved around its base, matching those at the cave entrance.",
+            oil: "A rusty but full canister of lighthouse lamp oil. Your father must have stored it here for emergencies.",
+            canister: "A rusty but full canister of lighthouse lamp oil. Your father must have stored it here for emergencies.",
+            glow: "The ethereal blue light pulses slowly, like a heartbeat. It seems to be connected to the ghost.",
+            captain: "The ghost of a old sea captain, his form flickering like candlelight. His face shows eternal sorrow. He seems to be guarding your father."
+        }
+    },
+    village_square: {
+        name: "Village Square",
+        description: "The village of Widow's Point is eerily quiet. Most folk have shuttered their windows against the coming storm. A weathered NOTICE BOARD stands in the center of the square. An old stone WELL sits nearby. To the EAST is the lighthouse, and OLD TOM'S SHACK is to the NORTH.",
+        exits: { east: 'lighthouse_exterior', north: 'fisherman_shack' },
+        items: [],
+        examine: {
+            'notice board': "Posted notices flutter in the wind. One reads: 'THREE SHIPS LOST THIS WEEK - WHERE IS THE LIGHTHOUSE KEEPER?' Another is a faded reward poster for information about the Ghost of Captain Mordecai.",
+            noticeboard: "Posted notices flutter in the wind. One reads: 'THREE SHIPS LOST THIS WEEK - WHERE IS THE LIGHTHOUSE KEEPER?' Another is a faded reward poster for information about the Ghost of Captain Mordecai.",
+            board: "Posted notices flutter in the wind. One reads: 'THREE SHIPS LOST THIS WEEK - WHERE IS THE LIGHTHOUSE KEEPER?' Another is a faded reward poster for information about the Ghost of Captain Mordecai.",
+            notice: "Posted notices flutter in the wind. One reads: 'THREE SHIPS LOST THIS WEEK - WHERE IS THE LIGHTHOUSE KEEPER?' Another is a faded reward poster for information about the Ghost of Captain Mordecai.",
+            well: "An old stone well. A bucket hangs from a rusty chain. The water below looks dark and deep.",
+            village: "Small fishing cottages line the muddy streets. Widow's Point has seen better days.",
+            shack: "Old Tom's shack is to the north. He's been fishing these waters for sixty years.",
+            windows: "The shuttered windows give the village an abandoned feel, though you know people are inside, fearful."
+        }
+    },
+    fisherman_shack: {
+        name: "Old Tom's Shack",
+        description: "The interior of this weathered shack smells of pipe smoke and the sea. OLD TOM sits in a rocking chair by a small fire, his face weathered as driftwood. Fishing nets hang from the rafters, and a collection of SEASHELLS lines the windowsill. A rusty LANTERN hangs by the door. The village square is to the SOUTH.",
+        exits: { south: 'village_square' },
+        items: [],
+        examine: {
+            tom: "Old Tom eyes you with a mixture of recognition and wariness. 'Marina, child... your father... I warned him not to meddle with the spirits.'",
+            'old tom': "Old Tom eyes you with a mixture of recognition and wariness. 'Marina, child... your father... I warned him not to meddle with the spirits.'",
+            fisherman: "Old Tom eyes you with a mixture of recognition and wariness. 'Marina, child... your father... I warned him not to meddle with the spirits.'",
+            nets: "Fishing nets, carefully maintained despite their age. Tom hasn't been out to sea in years.",
+            fire: "A small peat fire crackles in the hearth, providing meager warmth against the storm.",
+            shells: "A collection of seashells from around the world. Tom used to be quite the sailor in his youth. He seems particularly fond of spiral shells.",
+            seashells: "A collection of seashells from around the world. Tom used to be quite the sailor in his youth. He seems particularly fond of spiral shells.",
+            lantern: "A brass lantern with a glass chimney. It's old but looks functional. Tom might part with it if you had something to trade.",
+            chair: "A well-worn rocking chair that creaks with each of Tom's movements."
+        }
+    },
+    lighthouse_ground: {
+        name: "Lighthouse Ground Floor",
+        description: "You're inside the lighthouse base. A spiral STAIRCASE winds upward into shadow. Your father's work desk is cluttered with PAPERS and nautical charts. A door to the KEEPER'S QUARTERS is to the EAST. The main door leads SOUTH.",
+        exits: { south: 'lighthouse_exterior', east: 'keepers_quarters', up: 'lamp_room' },
+        items: [],
+        examine: {
+            staircase: "Iron stairs spiral up toward the lamp room. They look sturdy enough.",
+            stairs: "Iron stairs spiral up toward the lamp room. They look sturdy enough.",
+            desk: "Your father's desk is covered in charts and papers. One document catches your eye...",
+            papers: "Shipping schedules, weather logs, and... a note in your father's handwriting: 'The ghost of Captain Mordecai grows restless. He lost his love in the great storm of 1842. I must find a way to give him peace, or more ships will be lost.'",
+            charts: "Nautical charts of the coastline, with dangerous rocks carefully marked.",
+            door: "A wooden door leading to the keeper's living quarters."
+        }
+    },
+    keepers_quarters: {
+        name: "Keeper's Quarters",
+        description: "Your father's modest living space. A small BED, a WARDROBE, and a writing DESK fill the room. On the desk lies an open JOURNAL. A small PORTRAIT of your late mother hangs on the wall. The lighthouse interior is to the WEST.",
+        exits: { west: 'lighthouse_ground' },
+        items: ['matches', 'journal'],
+        examine: {
+            bed: "Your father's bed is unmade - unusual for him. He left in a hurry.",
+            wardrobe: "A simple wooden wardrobe containing your father's spare clothes and rain gear.",
+            desk: "A small writing desk. Your father's journal lies open on it.",
+            journal: "Your father's journal. The last entry is troubling... (TAKE it to read more)",
+            portrait: "A portrait of your mother, Eleanor. She died when you were young. The frame seems slightly askew...",
+            mother: "The portrait shows a beautiful woman with kind eyes - your mother. She died in a shipwreck before the lighthouse was built. The frame is slightly crooked, as if it's been moved recently.",
+            frame: "The portrait frame is slightly askew. It might be hiding something."
+        }
+    },
+    lamp_room: {
+        name: "Lamp Room",
+        description: "The top of the lighthouse. Massive glass windows offer a panoramic view of the churning sea below. The great LAMP sits cold and dark in the center of the room. A speaking TUBE connects to the ground floor. Through the rain-lashed windows, you can see ships' lights in the distance, dangerously close to the rocks.",
+        exits: { down: 'lighthouse_ground' },
+        items: [],
+        examine: {
+            lamp: "The great lighthouse lamp, capable of being seen for miles. The oil reservoir is empty, and there are no matches here. You'll need lamp oil and matches to light it.",
+            beacon: "The great lighthouse lamp, capable of being seen for miles. The oil reservoir is empty, and there are no matches here. You'll need lamp oil and matches to light it.",
+            windows: "Through the rain-streaked glass, you can see ships' lights bobbing on the waves. They're getting closer to the rocks. Time is running out.",
+            sea: "The sea is a churning cauldron of black water and white foam. Ships are out there, blind without the lighthouse.",
+            tube: "A brass speaking tube that connects to the ground floor - used to communicate without climbing all those stairs.",
+            ships: "You count at least three ships in the distance. Without the lighthouse, they'll run aground on the rocks by morning.",
+            view: "The view would be beautiful if it weren't so terrifying. The storm is getting worse."
+        }
+    }
+};
+
+// Canvas setup
+const canvas = document.getElementById('scene-canvas');
+const ctx = canvas.getContext('2d');
+ctx.imageSmoothingEnabled = false;
+
+// Text output
+const textArea = document.getElementById('text-area');
+const inventoryList = document.getElementById('inventory-list');
+const scoreDisplay = document.getElementById('score-display');
+const parserInput = document.getElementById('parser-input');
+
+// ============================================================================
+// GRAPHICS ENGINE - EGA Style Drawing
+// ============================================================================
+
+function clearScreen(color = EGA.BLACK) {
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+}
+
+function drawPixelRect(x, y, w, h, color) {
+    ctx.fillStyle = color;
+    ctx.fillRect(Math.floor(x), Math.floor(y), Math.floor(w), Math.floor(h));
+}
+
+function drawDitheredRect(x, y, w, h, color1, color2) {
+    for (let py = y; py < y + h; py += 2) {
+        for (let px = x; px < x + w; px += 2) {
+            ctx.fillStyle = color1;
+            ctx.fillRect(px, py, 1, 1);
+            ctx.fillRect(px + 1, py + 1, 1, 1);
+            ctx.fillStyle = color2;
+            ctx.fillRect(px + 1, py, 1, 1);
+            ctx.fillRect(px, py + 1, 1, 1);
+        }
+    }
+}
+
+function drawLine(x1, y1, x2, y2, color) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+}
+
+function drawStar(x, y, color) {
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, 2, 2);
+}
+
+function drawStars() {
+    const starPositions = [
+        [50, 20], [150, 35], [280, 15], [400, 40], [520, 25], [600, 45],
+        [80, 50], [200, 30], [350, 55], [480, 35], [580, 60],
+        [30, 70], [180, 65], [320, 45], [450, 70], [550, 40]
+    ];
+    starPositions.forEach(pos => {
+        if (Math.random() > 0.3) drawStar(pos[0], pos[1], EGA.WHITE);
+        else drawStar(pos[0], pos[1], EGA.YELLOW);
+    });
+}
+
+function drawClouds(y, dark = false) {
+    const color1 = dark ? EGA.DARK_GRAY : EGA.LIGHT_GRAY;
+    const color2 = dark ? EGA.BLACK : EGA.DARK_GRAY;
+    for (let i = 0; i < 8; i++) {
+        const cx = (i * 100) + Math.sin(i) * 30;
+        drawDitheredRect(cx, y, 80, 25, color1, color2);
+        drawDitheredRect(cx + 20, y - 15, 60, 20, color1, color2);
+    }
+}
+
+function drawOcean(startY) {
+    // Ocean layers
+    drawPixelRect(0, startY, 640, 80, EGA.BLUE);
+    drawDitheredRect(0, startY, 640, 30, EGA.BLUE, EGA.LIGHT_BLUE);
+
+    // Waves
+    for (let i = 0; i < 20; i++) {
+        const wx = i * 35 + (Math.sin(Date.now() / 1000 + i) * 5);
+        const wy = startY + 10 + (i % 3) * 20;
+        ctx.fillStyle = EGA.LIGHT_CYAN;
+        ctx.fillRect(wx, wy, 20, 3);
+        ctx.fillStyle = EGA.WHITE;
+        ctx.fillRect(wx + 5, wy - 2, 8, 2);
+    }
+}
+
+function drawLighthouse(x, y, lit = false) {
+    // Base
+    drawPixelRect(x, y + 100, 80, 40, EGA.DARK_GRAY);
+    drawPixelRect(x + 5, y + 100, 70, 40, EGA.LIGHT_GRAY);
+
+    // Tower - white with red stripes
+    drawPixelRect(x + 15, y, 50, 100, EGA.WHITE);
+    drawPixelRect(x + 15, y + 20, 50, 15, EGA.RED);
+    drawPixelRect(x + 15, y + 50, 50, 15, EGA.RED);
+    drawPixelRect(x + 15, y + 80, 50, 15, EGA.RED);
+
+    // Lamp room
+    drawPixelRect(x + 10, y - 25, 60, 30, EGA.DARK_GRAY);
+    drawPixelRect(x + 15, y - 20, 50, 20, EGA.LIGHT_BLUE);
+
+    // Roof
+    ctx.fillStyle = EGA.RED;
+    ctx.beginPath();
+    ctx.moveTo(x + 40, y - 45);
+    ctx.lineTo(x + 5, y - 20);
+    ctx.lineTo(x + 75, y - 20);
+    ctx.closePath();
+    ctx.fill();
+
+    // Light beam
+    if (lit) {
+        ctx.fillStyle = EGA.YELLOW;
+        ctx.globalAlpha = 0.7;
+        ctx.beginPath();
+        ctx.moveTo(x + 40, y - 15);
+        ctx.lineTo(0, y - 100);
+        ctx.lineTo(0, y + 50);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(x + 40, y - 15);
+        ctx.lineTo(640, y - 100);
+        ctx.lineTo(640, y + 50);
+        ctx.closePath();
+        ctx.fill();
+        ctx.globalAlpha = 1;
+
+        // Glowing lamp
+        drawPixelRect(x + 20, y - 18, 40, 15, EGA.YELLOW);
+        drawPixelRect(x + 25, y - 15, 30, 10, EGA.WHITE);
+    }
+
+    // Door
+    drawPixelRect(x + 30, y + 115, 20, 25, EGA.BROWN);
+    drawPixelRect(x + 45, y + 125, 3, 3, EGA.YELLOW);
+}
+
+function drawGround(y, color1 = EGA.GREEN, color2 = EGA.DARK_GRAY) {
+    drawPixelRect(0, y, 640, 320 - y, color1);
+    drawDitheredRect(0, y, 640, 20, color1, color2);
+}
+
+function drawRocks(y) {
+    const rockData = [
+        [50, y, 40, 25], [120, y + 5, 30, 20], [200, y - 5, 50, 30],
+        [350, y, 35, 22], [450, y + 8, 45, 25], [550, y - 3, 40, 28]
+    ];
+    rockData.forEach(r => {
+        drawPixelRect(r[0], r[1], r[2], r[3], EGA.DARK_GRAY);
+        drawPixelRect(r[0] + 3, r[1] + 3, r[2] - 8, r[3] - 10, EGA.LIGHT_GRAY);
+    });
+}
+
+function drawPerson(x, y, color = EGA.LIGHT_MAGENTA) {
+    // Simple Sierra-style person
+    // Head
+    ctx.fillStyle = EGA.BROWN;
+    ctx.fillRect(x + 4, y, 8, 8);
+    // Hair
+    ctx.fillStyle = color === EGA.LIGHT_MAGENTA ? EGA.BROWN : EGA.WHITE;
+    ctx.fillRect(x + 3, y, 10, 3);
+    // Body
+    ctx.fillStyle = color;
+    ctx.fillRect(x + 2, y + 8, 12, 15);
+    // Legs
+    ctx.fillStyle = EGA.BLUE;
+    ctx.fillRect(x + 3, y + 23, 4, 10);
+    ctx.fillRect(x + 9, y + 23, 4, 10);
+}
+
+function drawGhost(x, y) {
+    // Ethereal ghost
+    ctx.globalAlpha = 0.7;
+    ctx.fillStyle = EGA.LIGHT_CYAN;
+    ctx.fillRect(x, y, 30, 50);
+    ctx.fillRect(x - 5, y + 20, 10, 20);
+    ctx.fillRect(x + 25, y + 20, 10, 20);
+    // Face
+    ctx.fillStyle = EGA.BLUE;
+    ctx.fillRect(x + 5, y + 10, 5, 5);
+    ctx.fillRect(x + 20, y + 10, 5, 5);
+    ctx.fillRect(x + 8, y + 25, 14, 3);
+    // Wavy bottom
+    for (let i = 0; i < 5; i++) {
+        ctx.fillStyle = EGA.LIGHT_CYAN;
+        ctx.fillRect(x + i * 6, y + 50 + (i % 2) * 5, 6, 10);
+    }
+    ctx.globalAlpha = 1;
+
+    // Glow
+    drawDitheredRect(x - 10, y - 10, 50, 80, EGA.LIGHT_BLUE, EGA.BLUE);
+}
+
+function drawSeaweed(x, y) {
+    for (let i = 0; i < 5; i++) {
+        ctx.fillStyle = i % 2 === 0 ? EGA.GREEN : EGA.DARK_GRAY;
+        ctx.fillRect(x + i * 15, y - i * 3, 12, 30 + i * 5);
+    }
+}
+
+function drawShack(x, y) {
+    // Walls
+    drawPixelRect(x, y, 100, 70, EGA.BROWN);
+    drawDitheredRect(x, y, 100, 70, EGA.BROWN, EGA.RED);
+    // Roof
+    ctx.fillStyle = EGA.DARK_GRAY;
+    ctx.beginPath();
+    ctx.moveTo(x - 10, y);
+    ctx.lineTo(x + 50, y - 40);
+    ctx.lineTo(x + 110, y);
+    ctx.closePath();
+    ctx.fill();
+    // Door
+    drawPixelRect(x + 40, y + 30, 20, 40, EGA.DARK_GRAY);
+    // Window
+    drawPixelRect(x + 10, y + 20, 20, 20, EGA.LIGHT_BLUE);
+    drawPixelRect(x + 18, y + 20, 4, 20, EGA.BROWN);
+    drawPixelRect(x + 10, y + 28, 20, 4, EGA.BROWN);
+    // Smoke
+    ctx.fillStyle = EGA.LIGHT_GRAY;
+    ctx.fillRect(x + 80, y - 50, 8, 20);
+    ctx.fillRect(x + 78, y - 60, 12, 10);
+}
+
+function drawWell(x, y) {
+    // Stone base
+    drawPixelRect(x, y, 50, 35, EGA.DARK_GRAY);
+    drawPixelRect(x + 5, y + 5, 40, 25, EGA.BLUE);
+    // Roof posts
+    drawPixelRect(x + 5, y - 40, 5, 40, EGA.BROWN);
+    drawPixelRect(x + 40, y - 40, 5, 40, EGA.BROWN);
+    // Roof
+    ctx.fillStyle = EGA.BROWN;
+    ctx.beginPath();
+    ctx.moveTo(x - 5, y - 35);
+    ctx.lineTo(x + 25, y - 55);
+    ctx.lineTo(x + 55, y - 35);
+    ctx.closePath();
+    ctx.fill();
+}
+
+function drawBoat(x, y) {
+    ctx.fillStyle = EGA.BROWN;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + 60, y);
+    ctx.lineTo(x + 50, y + 20);
+    ctx.lineTo(x + 10, y + 20);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = EGA.RED;
+    ctx.fillRect(x + 15, y + 3, 30, 5);
+}
+
+function drawLantern(x, y, lit = false) {
+    ctx.fillStyle = EGA.BROWN;
+    ctx.fillRect(x, y, 15, 25);
+    ctx.fillStyle = lit ? EGA.YELLOW : EGA.DARK_GRAY;
+    ctx.fillRect(x + 3, y + 5, 9, 15);
+    if (lit) {
+        ctx.globalAlpha = 0.5;
+        ctx.fillStyle = EGA.YELLOW;
+        ctx.fillRect(x - 10, y - 10, 35, 45);
+        ctx.globalAlpha = 1;
+    }
+}
+
+function drawSpiral(x, y, color) {
+    // Simple spiral staircase representation
+    for (let i = 0; i < 6; i++) {
+        ctx.fillStyle = i % 2 === 0 ? EGA.DARK_GRAY : color;
+        ctx.fillRect(x - i * 3, y + i * 20, 60 + i * 6, 15);
+    }
+}
+
+function drawDesk(x, y) {
+    ctx.fillStyle = EGA.BROWN;
+    ctx.fillRect(x, y, 80, 40);
+    ctx.fillRect(x + 5, y + 40, 10, 25);
+    ctx.fillRect(x + 65, y + 40, 10, 25);
+    // Papers
+    ctx.fillStyle = EGA.WHITE;
+    ctx.fillRect(x + 10, y + 5, 25, 30);
+    ctx.fillRect(x + 40, y + 8, 30, 25);
+}
+
+function drawBed(x, y) {
+    ctx.fillStyle = EGA.BROWN;
+    ctx.fillRect(x, y + 30, 90, 10);
+    ctx.fillRect(x, y + 40, 10, 20);
+    ctx.fillRect(x + 80, y + 40, 10, 20);
+    // Mattress
+    ctx.fillStyle = EGA.WHITE;
+    ctx.fillRect(x + 5, y + 15, 80, 20);
+    // Blanket
+    ctx.fillStyle = EGA.BLUE;
+    ctx.fillRect(x + 5, y + 20, 80, 15);
+    // Pillow
+    ctx.fillStyle = EGA.LIGHT_GRAY;
+    ctx.fillRect(x + 60, y + 15, 25, 12);
+}
+
+function drawPortrait(x, y) {
+    ctx.fillStyle = EGA.BROWN;
+    ctx.fillRect(x, y, 40, 50);
+    ctx.fillStyle = EGA.LIGHT_BLUE;
+    ctx.fillRect(x + 5, y + 5, 30, 40);
+    // Simple face
+    ctx.fillStyle = EGA.BROWN;
+    ctx.fillRect(x + 15, y + 12, 10, 12);
+    ctx.fillStyle = EGA.LIGHT_MAGENTA;
+    ctx.fillRect(x + 10, y + 25, 20, 15);
+}
+
+function drawBeacon(x, y, lit = false) {
+    // Large lamp structure
+    ctx.fillStyle = EGA.DARK_GRAY;
+    ctx.fillRect(x, y + 50, 120, 20);
+    // Glass housing
+    ctx.fillStyle = lit ? EGA.YELLOW : EGA.LIGHT_GRAY;
+    ctx.fillRect(x + 10, y, 100, 60);
+    if (lit) {
+        ctx.fillStyle = EGA.WHITE;
+        ctx.fillRect(x + 30, y + 10, 60, 40);
+    } else {
+        ctx.fillStyle = EGA.DARK_GRAY;
+        ctx.fillRect(x + 40, y + 20, 40, 30);
+    }
+    // Support structure
+    ctx.fillStyle = EGA.DARK_GRAY;
+    ctx.fillRect(x + 55, y + 20, 10, 40);
+}
+
+function drawWindow(x, y) {
+    ctx.fillStyle = EGA.DARK_GRAY;
+    ctx.fillRect(x, y, 60, 80);
+    ctx.fillStyle = EGA.LIGHT_BLUE;
+    ctx.fillRect(x + 5, y + 5, 50, 70);
+    // Rain
+    ctx.fillStyle = EGA.WHITE;
+    for (let i = 0; i < 15; i++) {
+        ctx.fillRect(x + 8 + (i * 3), y + 10 + (i % 7) * 10, 1, 5);
+    }
+}
+
+// ============================================================================
+// ROOM RENDERING
+// ============================================================================
+
+function renderRoom(roomId) {
+    clearScreen(EGA.BLACK);
+
+    switch(roomId) {
+        case 'lighthouse_exterior':
+            // Night sky
+            drawDitheredRect(0, 0, 640, 100, EGA.BLACK, EGA.BLUE);
+            drawStars();
+            drawClouds(60, true);
+            // Ground
+            drawGround(250, EGA.DARK_GRAY, EGA.BLACK);
+            drawDitheredRect(0, 250, 640, 20, EGA.GREEN, EGA.DARK_GRAY);
+            // Lighthouse
+            drawLighthouse(280, 100, game.flags.lighthouseLit);
+            // Doormat
+            ctx.fillStyle = EGA.BROWN;
+            ctx.fillRect(295, 252, 30, 8);
+            // Path markers
+            ctx.fillStyle = EGA.YELLOW;
+            ctx.fillRect(20, 280, 30, 10);
+            ctx.fillStyle = EGA.WHITE;
+            ctx.font = '10px monospace';
+            ctx.fillText('← Beach', 10, 300);
+            ctx.fillText('Village →', 580, 300);
+            // Player
+            drawPerson(200, 215, EGA.LIGHT_MAGENTA);
+            break;
+
+        case 'rocky_beach':
+            // Sky
+            drawDitheredRect(0, 0, 640, 80, EGA.BLACK, EGA.BLUE);
+            drawStars();
+            drawClouds(50, true);
+            // Ocean
+            drawOcean(200);
+            // Beach/rocks
+            drawPixelRect(0, 260, 640, 60, EGA.BROWN);
+            drawRocks(240);
+            // Cliff face
+            drawPixelRect(500, 80, 140, 180, EGA.DARK_GRAY);
+            drawDitheredRect(500, 80, 140, 180, EGA.DARK_GRAY, EGA.LIGHT_GRAY);
+            // Cave entrance (if revealed)
+            if (game.flags.caveRevealed) {
+                ctx.fillStyle = EGA.BLACK;
+                ctx.fillRect(520, 150, 50, 70);
+            }
+            // Seaweed
+            if (!game.flags.caveRevealed) {
+                drawSeaweed(510, 180);
+            }
+            // Boat
+            drawBoat(100, 270);
+            // Shell (if not taken)
+            if (rooms.rocky_beach.items.includes('shell')) {
+                ctx.fillStyle = EGA.LIGHT_MAGENTA;
+                ctx.fillRect(300, 275, 12, 8);
+                ctx.fillStyle = EGA.WHITE;
+                ctx.fillRect(303, 277, 6, 4);
+            }
+            // Player
+            drawPerson(250, 225, EGA.LIGHT_MAGENTA);
+            // Path
+            ctx.fillStyle = EGA.WHITE;
+            ctx.font = '10px monospace';
+            ctx.fillText('← Lighthouse', 10, 300);
+            break;
+
+        case 'sea_cave':
+            // Dark cave
+            clearScreen(EGA.BLACK);
+            // Cave walls
+            drawDitheredRect(0, 0, 100, 320, EGA.DARK_GRAY, EGA.BLACK);
+            drawDitheredRect(540, 0, 100, 320, EGA.DARK_GRAY, EGA.BLACK);
+            drawDitheredRect(0, 0, 640, 50, EGA.DARK_GRAY, EGA.BLACK);
+            // Cave opening (back to beach)
+            ctx.fillStyle = EGA.BLUE;
+            ctx.fillRect(0, 150, 60, 120);
+            // Darkness ahead
+            drawDitheredRect(200, 50, 300, 200, EGA.BLACK, EGA.DARK_GRAY);
+            ctx.fillStyle = EGA.WHITE;
+            ctx.font = '12px monospace';
+            ctx.fillText('DARKNESS', 300, 150);
+            // Water puddles
+            ctx.fillStyle = EGA.BLUE;
+            ctx.fillRect(150, 280, 30, 10);
+            ctx.fillRect(350, 270, 40, 15);
+            ctx.fillRect(500, 285, 25, 10);
+            // Lantern glow if player has lit lantern
+            if (game.flags.lanternLit) {
+                drawLantern(280, 230, true);
+            }
+            // Player
+            drawPerson(270, 240, EGA.LIGHT_MAGENTA);
+            // Directions
+            ctx.fillStyle = EGA.WHITE;
+            ctx.font = '10px monospace';
+            ctx.fillText('← Beach', 10, 300);
+            ctx.fillText('Depths →', 560, 150);
+            break;
+
+        case 'cave_depths':
+            // Dark cave with ethereal glow
+            clearScreen(EGA.BLACK);
+            // Cave walls with blue glow
+            drawDitheredRect(0, 0, 100, 320, EGA.BLUE, EGA.BLACK);
+            drawDitheredRect(540, 0, 100, 320, EGA.BLUE, EGA.BLACK);
+            drawDitheredRect(0, 0, 640, 50, EGA.DARK_GRAY, EGA.BLACK);
+            // Stone altar
+            ctx.fillStyle = EGA.DARK_GRAY;
+            ctx.fillRect(250, 200, 140, 50);
+            ctx.fillStyle = EGA.LIGHT_GRAY;
+            ctx.fillRect(260, 190, 120, 15);
+            // Ghost (if not calmed)
+            if (!game.flags.ghostCalmed) {
+                drawGhost(290, 80);
+            }
+            // Father
+            if (!game.flags.fatherFreed) {
+                drawPerson(400, 170, EGA.CYAN);
+                // Frozen effect
+                ctx.globalAlpha = 0.5;
+                ctx.fillStyle = EGA.LIGHT_CYAN;
+                ctx.fillRect(395, 165, 25, 45);
+                ctx.globalAlpha = 1;
+            } else {
+                drawPerson(400, 170, EGA.GREEN);
+            }
+            // Oil canister
+            if (rooms.cave_depths.items.includes('oil')) {
+                ctx.fillStyle = EGA.RED;
+                ctx.fillRect(150, 260, 20, 30);
+                ctx.fillStyle = EGA.DARK_GRAY;
+                ctx.fillRect(155, 255, 10, 8);
+            }
+            // Lantern light
+            if (game.flags.lanternLit) {
+                drawLantern(200, 230, true);
+            }
+            // Player
+            drawPerson(200, 240, EGA.LIGHT_MAGENTA);
+            // Direction
+            ctx.fillStyle = EGA.WHITE;
+            ctx.font = '10px monospace';
+            ctx.fillText('← Exit', 10, 300);
+            break;
+
+        case 'village_square':
+            // Dusk sky
+            drawDitheredRect(0, 0, 640, 100, EGA.BLUE, EGA.MAGENTA);
+            drawClouds(60, true);
+            // Ground
+            drawPixelRect(0, 200, 640, 120, EGA.BROWN);
+            drawDitheredRect(0, 200, 640, 30, EGA.BROWN, EGA.DARK_GRAY);
+            // Buildings in background
+            drawPixelRect(20, 100, 80, 100, EGA.DARK_GRAY);
+            drawPixelRect(30, 110, 25, 30, EGA.YELLOW);
+            drawPixelRect(550, 120, 70, 80, EGA.DARK_GRAY);
+            drawPixelRect(560, 135, 20, 25, EGA.LIGHT_BLUE);
+            // Well
+            drawWell(300, 220);
+            // Notice board
+            ctx.fillStyle = EGA.BROWN;
+            ctx.fillRect(150, 180, 5, 60);
+            ctx.fillRect(140, 175, 30, 40);
+            ctx.fillStyle = EGA.WHITE;
+            ctx.fillRect(143, 180, 24, 30);
+            // Shack direction
+            drawShack(450, 130);
+            // Player
+            drawPerson(250, 210, EGA.LIGHT_MAGENTA);
+            // Directions
+            ctx.fillStyle = EGA.WHITE;
+            ctx.font = '10px monospace';
+            ctx.fillText('← Lighthouse', 10, 300);
+            ctx.fillText('Tom\'s Shack ↑', 460, 300);
+            break;
+
+        case 'fisherman_shack':
+            // Interior - warm tones
+            drawPixelRect(0, 0, 640, 320, EGA.BROWN);
+            drawDitheredRect(0, 0, 640, 320, EGA.BROWN, EGA.RED);
+            // Floor
+            drawPixelRect(0, 250, 640, 70, EGA.DARK_GRAY);
+            // Fireplace
+            ctx.fillStyle = EGA.DARK_GRAY;
+            ctx.fillRect(50, 150, 80, 100);
+            ctx.fillStyle = EGA.RED;
+            ctx.fillRect(60, 200, 60, 45);
+            ctx.fillStyle = EGA.YELLOW;
+            ctx.fillRect(70, 210, 40, 30);
+            ctx.fillStyle = EGA.WHITE;
+            ctx.fillRect(80, 220, 20, 15);
+            // Old Tom in chair
+            ctx.fillStyle = EGA.BROWN;
+            ctx.fillRect(150, 200, 40, 50);
+            ctx.fillRect(145, 190, 50, 15);
+            drawPerson(155, 160, EGA.LIGHT_GRAY);
+            // Nets on ceiling
+            ctx.fillStyle = EGA.LIGHT_GRAY;
+            for (let i = 0; i < 8; i++) {
+                ctx.fillRect(200 + i * 50, 30 + (i % 3) * 10, 40, 2);
+                ctx.fillRect(210 + i * 50, 35 + (i % 3) * 10, 2, 30);
+            }
+            // Shell collection
+            ctx.fillStyle = EGA.LIGHT_MAGENTA;
+            ctx.fillRect(500, 100, 8, 6);
+            ctx.fillRect(515, 102, 10, 5);
+            ctx.fillRect(530, 100, 7, 7);
+            ctx.fillStyle = EGA.WHITE;
+            ctx.fillRect(545, 101, 9, 5);
+            // Window
+            drawPixelRect(490, 90, 70, 50, EGA.DARK_GRAY);
+            drawPixelRect(495, 95, 60, 40, EGA.LIGHT_BLUE);
+            // Lantern by door (if not taken)
+            if (!game.inventory.includes('lantern')) {
+                drawLantern(580, 180, false);
+            }
+            // Player
+            drawPerson(300, 215, EGA.LIGHT_MAGENTA);
+            // Door
+            drawPixelRect(600, 170, 35, 80, EGA.DARK_GRAY);
+            ctx.fillStyle = EGA.WHITE;
+            ctx.font = '10px monospace';
+            ctx.fillText('Exit ↓', 580, 300);
+            break;
+
+        case 'lighthouse_ground':
+            // Interior
+            drawPixelRect(0, 0, 640, 320, EGA.LIGHT_GRAY);
+            drawDitheredRect(0, 0, 640, 50, EGA.DARK_GRAY, EGA.LIGHT_GRAY);
+            // Floor
+            drawPixelRect(0, 270, 640, 50, EGA.BROWN);
+            // Spiral staircase
+            drawSpiral(400, 50, EGA.LIGHT_GRAY);
+            // Desk
+            drawDesk(100, 180);
+            // Door to quarters
+            drawPixelRect(550, 150, 50, 100, EGA.BROWN);
+            ctx.fillStyle = EGA.YELLOW;
+            ctx.fillRect(590, 195, 5, 5);
+            // Main door (behind)
+            drawPixelRect(20, 170, 50, 90, EGA.BROWN);
+            // Player
+            drawPerson(250, 230, EGA.LIGHT_MAGENTA);
+            // Directions
+            ctx.fillStyle = EGA.DARK_GRAY;
+            ctx.font = '10px monospace';
+            ctx.fillText('↑ Stairs Up', 420, 300);
+            ctx.fillText('Quarters →', 540, 300);
+            ctx.fillText('← Exit', 10, 300);
+            break;
+
+        case 'keepers_quarters':
+            // Cozy room
+            drawPixelRect(0, 0, 640, 320, EGA.BROWN);
+            drawDitheredRect(0, 0, 640, 320, EGA.BROWN, EGA.RED);
+            // Floor
+            drawPixelRect(0, 270, 640, 50, EGA.DARK_GRAY);
+            // Bed
+            drawBed(50, 180);
+            // Desk
+            drawDesk(350, 200);
+            // Journal on desk (if not taken)
+            if (rooms.keepers_quarters.items.includes('journal')) {
+                ctx.fillStyle = EGA.GREEN;
+                ctx.fillRect(365, 205, 20, 25);
+            }
+            // Matches (if not taken)
+            if (rooms.keepers_quarters.items.includes('matches')) {
+                ctx.fillStyle = EGA.RED;
+                ctx.fillRect(410, 210, 15, 8);
+            }
+            // Portrait
+            drawPortrait(500, 100);
+            // Wardrobe
+            drawPixelRect(200, 120, 60, 130, EGA.DARK_GRAY);
+            ctx.fillStyle = EGA.BROWN;
+            ctx.fillRect(205, 125, 50, 120);
+            ctx.fillRect(225, 125, 5, 120);
+            // Window
+            drawPixelRect(300, 50, 60, 70, EGA.DARK_GRAY);
+            drawPixelRect(305, 55, 50, 60, EGA.LIGHT_BLUE);
+            // Player
+            drawPerson(280, 230, EGA.LIGHT_MAGENTA);
+            // Direction
+            ctx.fillStyle = EGA.DARK_GRAY;
+            ctx.font = '10px monospace';
+            ctx.fillText('← Lighthouse', 10, 300);
+            break;
+
+        case 'lamp_room':
+            // Top of lighthouse
+            drawPixelRect(0, 0, 640, 320, EGA.DARK_GRAY);
+            // Windows all around
+            for (let i = 0; i < 5; i++) {
+                drawWindow(50 + i * 120, 50);
+            }
+            // Floor
+            drawPixelRect(0, 270, 640, 50, EGA.LIGHT_GRAY);
+            // The beacon
+            drawBeacon(260, 150, game.flags.lighthouseLit);
+            // Speaking tube
+            ctx.fillStyle = EGA.BROWN;
+            ctx.fillRect(550, 200, 15, 70);
+            ctx.fillStyle = EGA.DARK_GRAY;
+            ctx.fillRect(545, 195, 25, 15);
+            // Stairs down
+            ctx.fillStyle = EGA.DARK_GRAY;
+            ctx.fillRect(50, 250, 60, 40);
+            ctx.fillStyle = EGA.BLACK;
+            ctx.fillRect(55, 255, 50, 30);
+            // Player
+            drawPerson(150, 230, EGA.LIGHT_MAGENTA);
+            // Direction
+            ctx.fillStyle = EGA.WHITE;
+            ctx.font = '10px monospace';
+            ctx.fillText('↓ Stairs Down', 40, 310);
+            // Win message if lit
+            if (game.flags.lighthouseLit) {
+                ctx.fillStyle = EGA.YELLOW;
+                ctx.font = '20px monospace';
+                ctx.fillText('THE BEACON SHINES!', 200, 30);
+            }
+            break;
+    }
+}
+
+// ============================================================================
+// GAME ENGINE
+// ============================================================================
+
+function output(text, className = '') {
+    const p = document.createElement('p');
+    if (className) p.className = className;
+    p.innerHTML = text;
+    textArea.appendChild(p);
+    textArea.scrollTop = textArea.scrollHeight;
+}
+
+function clearOutput() {
+    textArea.innerHTML = '';
+}
+
+function updateInventory() {
+    if (game.inventory.length === 0) {
+        inventoryList.innerHTML = '<li>(empty)</li>';
+    } else {
+        inventoryList.innerHTML = game.inventory.map(item =>
+            `<li>• ${item}</li>`
+        ).join('');
+    }
+}
+
+function updateScore() {
+    scoreDisplay.textContent = `Score: ${game.score} of 100 | Moves: ${game.moves}`;
+}
+
+function addScore(points) {
+    game.score += points;
+    output(`<span class="success">[+${points} points]</span>`);
+    updateScore();
+}
+
+function look() {
+    const room = rooms[game.currentRoom];
+    output(`<span class="highlight">— ${room.name.toUpperCase()} —</span>`);
+    output(room.description);
+    renderRoom(game.currentRoom);
+}
+
+function moveTo(direction) {
+    const room = rooms[game.currentRoom];
+    const exit = room.exits[direction];
+
+    if (!exit) {
+        output("You can't go that way.");
+        return false;
+    }
+
+    // Special case: lighthouse door locked
+    if (game.currentRoom === 'lighthouse_exterior' && direction === 'north' && !game.flags.doorUnlocked) {
+        output("The lighthouse door is locked. There must be a key somewhere nearby...");
+        return false;
+    }
+
+    // Special case: cave blocked by seaweed
+    if (game.currentRoom === 'rocky_beach' && direction === 'north' && !game.flags.caveRevealed) {
+        output("There's no visible path to the north. That pile of seaweed is blocking most of the cliff face...");
+        return false;
+    }
+
+    // Special case: cave depths without lantern
+    if (game.currentRoom === 'sea_cave' && direction === 'north' && !game.flags.lanternLit) {
+        output('<span class="warning">You stumble into the darkness... and are lost forever in the winding tunnels.</span>');
+        output('<span class="warning">*** YOU HAVE DIED ***</span>');
+        output('(Type RESTART to try again)');
+        game.gameOver = true;
+        return false;
+    }
+
+    game.currentRoom = exit;
+    game.moves++;
+    updateScore();
+    look();
+
+    // Special events on entering rooms
+    if (exit === 'fisherman_shack' && !game.flags.hasMetFisherman) {
+        game.flags.hasMetFisherman = true;
+        setTimeout(() => {
+            output('Old Tom looks up from his pipe. "Marina! Your father... he went to the sea cave three nights ago, chasing after that cursed ghost. I warned him, I did..."');
+        }, 500);
+    }
+
+    if (exit === 'cave_depths' && !game.flags.talkedToGhost) {
+        game.flags.talkedToGhost = true;
+        setTimeout(() => {
+            output('<span class="highlight">The ghost turns its hollow eyes toward you...</span>');
+            output('"I am Captain Mordecai. I lost my beloved Eleanor in the great storm... I keep your father here until someone can bring her back to me..."');
+            output('The ghost seems bound by an eternal grief. Perhaps there is a way to give it peace?');
+        }, 500);
+    }
+
+    return true;
+}
+
+function takeItem(itemName) {
+    const room = rooms[game.currentRoom];
+    itemName = itemName.toLowerCase();
+
+    // Special cases
+    if (itemName === 'key' && game.currentRoom === 'lighthouse_exterior' && !game.flags.doorUnlocked) {
+        output("You don't see a key here. Maybe check under something?");
+        return;
+    }
+
+    if (itemName === 'lantern' && game.currentRoom === 'fisherman_shack') {
+        if (!game.inventory.includes('shell')) {
+            output('Old Tom eyes the lantern. "That lantern? It\'s precious to me... but I might trade it for something. I do love seashells - reminds me of my sailing days."');
+            return;
+        } else {
+            output('Old Tom sees your seashell. "Ah, what a beauty! Tell you what - the lantern for that shell. Deal?"');
+            game.inventory = game.inventory.filter(i => i !== 'shell');
+            game.inventory.push('lantern');
+            updateInventory();
+            addScore(10);
+            output('<span class="success">You trade the seashell for the old brass lantern!</span>');
+            return;
+        }
+    }
+
+    if (itemName === 'oil' || itemName === 'canister') {
+        if (game.currentRoom === 'cave_depths' && rooms.cave_depths.items.includes('oil')) {
+            rooms.cave_depths.items = rooms.cave_depths.items.filter(i => i !== 'oil');
+            game.inventory.push('oil canister');
+            updateInventory();
+            addScore(10);
+            output('<span class="success">You take the oil canister. This should fuel the lighthouse lamp!</span>');
+            renderRoom(game.currentRoom);
+            return;
+        }
+    }
+
+    if (itemName === 'shell' || itemName === 'seashell') {
+        if (game.currentRoom === 'rocky_beach' && room.items.includes('shell')) {
+            room.items = room.items.filter(i => i !== 'shell');
+            game.inventory.push('shell');
+            updateInventory();
+            addScore(5);
+            output('<span class="success">You pick up the beautiful spiral seashell.</span>');
+            renderRoom(game.currentRoom);
+            return;
+        }
+    }
+
+    if (itemName === 'matches') {
+        if (game.currentRoom === 'keepers_quarters' && room.items.includes('matches')) {
+            room.items = room.items.filter(i => i !== 'matches');
+            game.inventory.push('matches');
+            updateInventory();
+            addScore(5);
+            output('<span class="success">You take the box of matches from the desk.</span>');
+            renderRoom(game.currentRoom);
+            return;
+        }
+    }
+
+    if (itemName === 'journal') {
+        if (game.currentRoom === 'keepers_quarters' && room.items.includes('journal')) {
+            room.items = room.items.filter(i => i !== 'journal');
+            game.inventory.push('journal');
+            updateInventory();
+            addScore(10);
+            game.flags.hasReadJournal = true;
+            output('<span class="success">You take your father\'s journal and read the final entry:</span>');
+            output('"The ghost of Captain Mordecai haunts the sea cave. He lost his love, Eleanor, in the storm that inspired building this lighthouse. He doesn\'t know that Eleanor survived - she was MY Eleanor, your mother, Marina. She kept her locket with his portrait. If I could show him... the music box plays her favorite song. It might calm his restless spirit."');
+            output('<span class="highlight">Your mother was the captain\'s lost love! The music box might be the key!</span>');
+            renderRoom(game.currentRoom);
+            return;
+        }
+    }
+
+    if (itemName === 'music box' || itemName === 'musicbox' || itemName === 'box') {
+        if (game.flags.foundSecretCompartment && !game.inventory.includes('music box')) {
+            game.inventory.push('music box');
+            updateInventory();
+            addScore(15);
+            output('<span class="success">You take the music box. It plays a haunting melody when opened - your mother\'s favorite lullaby.</span>');
+            return;
+        }
+    }
+
+    output("You can't take that.");
+}
+
+function examineItem(itemName) {
+    const room = rooms[game.currentRoom];
+    itemName = itemName.toLowerCase();
+
+    // Check room examine options
+    if (room.examine && room.examine[itemName]) {
+        output(room.examine[itemName]);
+
+        // Special examine triggers
+        if (itemName === 'doormat' || itemName === 'mat') {
+            if (!game.inventory.includes('key') && !game.flags.doorUnlocked) {
+                output('<span class="success">You lift the doormat and find a rusty iron KEY underneath!</span>');
+                game.inventory.push('key');
+                updateInventory();
+                addScore(5);
+            }
+        }
+
+        if ((itemName === 'portrait' || itemName === 'frame' || itemName === 'mother') && game.currentRoom === 'keepers_quarters') {
+            if (!game.flags.foundSecretCompartment) {
+                output('You adjust the crooked frame and discover a small compartment hidden behind it!');
+                output('<span class="success">Inside is a beautiful wooden MUSIC BOX!</span>');
+                game.flags.foundSecretCompartment = true;
+                addScore(10);
+            }
+        }
+
+        return;
+    }
+
+    // Check inventory items
+    if (game.inventory.includes(itemName) || game.inventory.includes(itemName.replace(' ', ''))) {
+        const invExamine = {
+            'key': 'An old iron key, rusted from the salt air. It should fit the lighthouse door.',
+            'shell': 'A beautiful spiral seashell with an iridescent interior. Old Tom would love this.',
+            'lantern': 'A brass lantern with a glass chimney. It needs to be lit with matches.',
+            'matches': 'A box of safety matches. Useful for lighting things.',
+            'journal': 'Your father\'s journal. His final entry mentions the ghost, your mother Eleanor, and a music box.',
+            'music box': 'A beautiful wooden music box that plays your mother\'s favorite lullaby. It might calm the restless ghost.',
+            'oil canister': 'A canister full of lamp oil. Enough to fuel the lighthouse beacon.'
+        };
+        if (invExamine[itemName]) {
+            output(invExamine[itemName]);
+            return;
+        }
+    }
+
+    output("You don't see that here.");
+}
+
+function useItem(itemName, target = '') {
+    itemName = itemName.toLowerCase();
+    target = target.toLowerCase();
+
+    // Use key on door
+    if (itemName === 'key') {
+        if (game.currentRoom === 'lighthouse_exterior' && game.inventory.includes('key')) {
+            game.flags.doorUnlocked = true;
+            game.inventory = game.inventory.filter(i => i !== 'key');
+            updateInventory();
+            addScore(5);
+            output('<span class="success">You unlock the lighthouse door! The key crumbles to rust in your hand.</span>');
+            return;
+        }
+    }
+
+    // Light lantern
+    if (itemName === 'matches' && (target === 'lantern' || target === '')) {
+        if (game.inventory.includes('matches') && game.inventory.includes('lantern') && !game.flags.lanternLit) {
+            game.flags.lanternLit = true;
+            addScore(5);
+            output('<span class="success">You light the lantern! Its warm glow pushes back the darkness.</span>');
+            renderRoom(game.currentRoom);
+            return;
+        }
+    }
+
+    if (itemName === 'lantern' && !game.flags.lanternLit) {
+        if (game.inventory.includes('lantern') && game.inventory.includes('matches')) {
+            game.flags.lanternLit = true;
+            addScore(5);
+            output('<span class="success">You light the lantern with a match! Its warm glow pushes back the darkness.</span>');
+            renderRoom(game.currentRoom);
+            return;
+        } else if (game.inventory.includes('lantern')) {
+            output("You need something to light it with.");
+            return;
+        }
+    }
+
+    // Use music box on ghost
+    if ((itemName === 'music box' || itemName === 'musicbox' || itemName === 'box') && game.currentRoom === 'cave_depths') {
+        if (game.inventory.includes('music box') && !game.flags.ghostCalmed) {
+            output('You open the music box. A haunting melody fills the cavern...');
+            output('<span class="highlight">The ghost of Captain Mordecai freezes. Tears of light stream down his spectral face.</span>');
+            output('"That song... Eleanor\'s song... She\'s not in the sea. She survived. She lived. She was... happy?"');
+            output('<span class="success">The ghost\'s form begins to shimmer and fade. "Thank you... I can rest now..."</span>');
+            output('As Captain Mordecai fades away, your father gasps and stumbles forward, freed from the trance!');
+            game.flags.ghostCalmed = true;
+            game.flags.fatherFreed = true;
+            addScore(20);
+            renderRoom(game.currentRoom);
+            output('"Marina! You found me! Quick - we must relight the lighthouse! Ships are in danger!"');
+            return;
+        }
+    }
+
+    // Light the beacon
+    if ((itemName === 'oil' || itemName === 'oil canister' || itemName === 'canister') && game.currentRoom === 'lamp_room') {
+        if (game.inventory.includes('oil canister') && game.inventory.includes('matches')) {
+            if (!game.flags.fatherFreed) {
+                output("You could light the beacon, but you still need to find your father!");
+                return;
+            }
+            game.flags.lighthouseLit = true;
+            addScore(10);
+            output('<span class="success">You pour the oil into the reservoir and strike a match...</span>');
+            output('<span class="highlight">THE BEACON BLAZES TO LIFE!</span>');
+            renderRoom(game.currentRoom);
+            setTimeout(() => {
+                output('Light sweeps across the churning sea. In the distance, you see ships turning away from the deadly rocks.');
+                output('Your father puts his arm around you. "You saved them all, Marina. Your mother would be so proud."');
+                output('<span class="success">*** CONGRATULATIONS! YOU HAVE WON! ***</span>');
+                output(`Final Score: ${game.score} of 100`);
+                output('Thank you for playing THE LIGHTHOUSE OF LOST SOULS!');
+                game.won = true;
+                game.gameOver = true;
+            }, 1000);
+            return;
+        } else if (game.inventory.includes('oil canister')) {
+            output("You need matches to light the beacon.");
+            return;
+        }
+    }
+
+    output("You can't use that here.");
+}
+
+function moveSeaweed() {
+    if (game.currentRoom === 'rocky_beach' && !game.flags.caveRevealed) {
+        game.flags.caveRevealed = true;
+        addScore(5);
+        output('<span class="success">You push aside the heavy mass of seaweed and reveal a dark cave entrance in the cliff face!</span>');
+        rooms.rocky_beach.description = "Jagged rocks line this desolate stretch of coast. Waves crash violently against the shore. A dark CAVE entrance is now visible in the cliff face. An old ROWBOAT lies overturned nearby. The lighthouse path is to the WEST.";
+        renderRoom(game.currentRoom);
+        return;
+    }
+    output("There's nothing to move here.");
+}
+
+function talkTo(target) {
+    target = target.toLowerCase();
+
+    if ((target === 'tom' || target === 'old tom' || target === 'fisherman') && game.currentRoom === 'fisherman_shack') {
+        if (!game.flags.gotFishermanStory) {
+            game.flags.gotFishermanStory = true;
+            output('Old Tom puffs his pipe thoughtfully.');
+            output('"The ghost... Captain Mordecai, they called him. His ship went down in the great storm of 1842. They say he searches for his lost love, Eleanor. Some say she survived and married the first lighthouse keeper - your grandfather!"');
+            output('"Your father went to investigate the sea cave where the ghost dwells. That was three nights ago..."');
+            output('Tom glances at his lantern. "If you\'re going after him, you\'ll need light. I might trade my lantern for a nice seashell..."');
+            addScore(5);
+        } else {
+            output('Old Tom nods slowly. "Find that ghost, child. Free your father. The sea cave is east of here, past the lighthouse."');
+        }
+        return;
+    }
+
+    if ((target === 'ghost' || target === 'captain' || target === 'mordecai') && game.currentRoom === 'cave_depths' && !game.flags.ghostCalmed) {
+        output('The ghost\'s voice echoes through the cavern, cold as the deep sea.');
+        output('"I lost my Eleanor in the great storm... She called for me as the waves took her... I will keep this lighthouse dark until she returns to me..."');
+        output('The ghost seems trapped in an endless loop of grief. Perhaps something could remind it of happier times?');
+        return;
+    }
+
+    if (target === 'father' && game.currentRoom === 'cave_depths') {
+        if (game.flags.fatherFreed) {
+            output('"Marina, we must hurry! Get the oil from this cave and relight the beacon! Ships depend on us!"');
+        } else {
+            output("Your father is frozen in a trance. His eyes are closed and he doesn't respond. You'll need to deal with the ghost first.");
+        }
+        return;
+    }
+
+    output("You can't talk to that.");
+}
+
+function swim() {
+    if (game.currentRoom === 'rocky_beach') {
+        game.flags.triedToSwim++;
+        if (game.flags.triedToSwim >= 2) {
+            output('<span class="warning">You wade into the churning surf... A massive wave crashes over you, dragging you under...</span>');
+            output('<span class="warning">*** YOU HAVE DROWNED ***</span>');
+            output('(Type RESTART to try again)');
+            game.gameOver = true;
+        } else {
+            output("The water is freezing and the waves are deadly. Swimming would be extremely dangerous. Are you sure about this?");
+        }
+        return;
+    }
+    output("There's nowhere to swim here.");
+}
+
+function showHelp() {
+    output('<span class="highlight">— AVAILABLE COMMANDS —</span>');
+    output('LOOK - Examine your surroundings');
+    output('NORTH/SOUTH/EAST/WEST/UP/DOWN (or N/S/E/W/U/D) - Move');
+    output('EXAMINE [thing] or LOOK AT [thing] - Look at something closely');
+    output('TAKE [item] or GET [item] - Pick up an item');
+    output('USE [item] or USE [item] ON [thing] - Use an item');
+    output('INVENTORY or I - Check your inventory');
+    output('TALK TO [person] - Talk to someone');
+    output('MOVE [thing] - Push or move something');
+    output('OPEN [thing] - Open something');
+    output('HELP - Show this help');
+    output('RESTART - Start over');
+}
+
+function showInventory() {
+    if (game.inventory.length === 0) {
+        output("You are carrying nothing.");
+    } else {
+        output("You are carrying:");
+        game.inventory.forEach(item => output(`  • ${item}`));
+    }
+}
+
+function restartGame() {
+    game.currentRoom = 'lighthouse_exterior';
+    game.inventory = [];
+    game.score = 0;
+    game.moves = 0;
+    game.flags = {
+        hasReadJournal: false,
+        hasMetFisherman: false,
+        caveRevealed: false,
+        ghostCalmed: false,
+        fatherFreed: false,
+        lighthouseLit: false,
+        doorUnlocked: false,
+        gotFishermanStory: false,
+        lanternLit: false,
+        foundSecretCompartment: false,
+        talkedToGhost: false,
+        triedToSwim: 0
+    };
+    game.gameOver = false;
+    game.won = false;
+
+    // Reset room items
+    rooms.rocky_beach.items = ['seaweed', 'shell'];
+    rooms.keepers_quarters.items = ['matches', 'journal'];
+    rooms.cave_depths.items = ['oil'];
+    rooms.rocky_beach.description = "Jagged rocks line this desolate stretch of coast. Waves crash violently against the shore. You see a tangle of old SEAWEED piled against the cliff face. An old ROWBOAT lies overturned nearby. The lighthouse path is to the WEST.";
+
+    clearOutput();
+    updateInventory();
+    updateScore();
+    startGame();
+}
+
+// ============================================================================
+// PARSER
+// ============================================================================
+
+function parseCommand(input) {
+    if (game.gameOver && !input.toLowerCase().startsWith('restart')) {
+        output("Game over. Type RESTART to play again.");
+        return;
+    }
+
+    const words = input.toLowerCase().trim().split(/\s+/);
+    const verb = words[0];
+    const rest = words.slice(1).join(' ');
+
+    game.moves++;
+    updateScore();
+
+    switch(verb) {
+        case 'help':
+        case '?':
+            showHelp();
+            break;
+
+        case 'look':
+        case 'l':
+            if (rest === '' || rest === 'around') {
+                look();
+            } else if (rest.startsWith('at ')) {
+                examineItem(rest.substring(3));
+            } else {
+                examineItem(rest);
+            }
+            break;
+
+        case 'examine':
+        case 'x':
+        case 'inspect':
+        case 'check':
+            examineItem(rest);
+            break;
+
+        case 'north':
+        case 'n':
+            moveTo('north');
+            break;
+        case 'south':
+        case 's':
+            moveTo('south');
+            break;
+        case 'east':
+        case 'e':
+            moveTo('east');
+            break;
+        case 'west':
+        case 'w':
+            moveTo('west');
+            break;
+        case 'up':
+        case 'u':
+            moveTo('up');
+            break;
+        case 'down':
+        case 'd':
+            moveTo('down');
+            break;
+
+        case 'go':
+        case 'walk':
+        case 'move':
+            if (['north','n','south','s','east','e','west','w','up','u','down','d'].includes(rest)) {
+                moveTo(rest.charAt(0) === 'n' && rest.length > 1 ? rest :
+                       rest === 'n' ? 'north' :
+                       rest === 's' ? 'south' :
+                       rest === 'e' ? 'east' :
+                       rest === 'w' ? 'west' :
+                       rest === 'u' ? 'up' :
+                       rest === 'd' ? 'down' : rest);
+            } else if (rest === 'seaweed' || rest === 'the seaweed') {
+                moveSeaweed();
+            } else if (rest) {
+                moveSeaweed();
+            } else {
+                output("Move where?");
+            }
+            break;
+
+        case 'push':
+        case 'pull':
+        case 'clear':
+            if (rest.includes('seaweed')) {
+                moveSeaweed();
+            } else {
+                output("You can't move that.");
+            }
+            break;
+
+        case 'take':
+        case 'get':
+        case 'grab':
+        case 'pick':
+            if (rest.startsWith('up ')) {
+                takeItem(rest.substring(3));
+            } else {
+                takeItem(rest);
+            }
+            break;
+
+        case 'use':
+            if (rest.includes(' on ')) {
+                const parts = rest.split(' on ');
+                useItem(parts[0], parts[1]);
+            } else if (rest.includes(' with ')) {
+                const parts = rest.split(' with ');
+                useItem(parts[0], parts[1]);
+            } else {
+                useItem(rest);
+            }
+            break;
+
+        case 'light':
+            if (rest.includes('lantern')) {
+                useItem('matches', 'lantern');
+            } else if (rest.includes('beacon') || rest.includes('lamp')) {
+                useItem('oil canister');
+            } else {
+                useItem('matches', rest);
+            }
+            break;
+
+        case 'open':
+            if (rest.includes('music box') || rest === 'box' || rest === 'musicbox') {
+                useItem('music box');
+            } else if (rest.includes('door')) {
+                if (game.currentRoom === 'lighthouse_exterior' && !game.flags.doorUnlocked) {
+                    if (game.inventory.includes('key')) {
+                        useItem('key');
+                    } else {
+                        output("The door is locked.");
+                    }
+                } else {
+                    output("The door is open.");
+                }
+            } else {
+                examineItem(rest);
+            }
+            break;
+
+        case 'play':
+            if (rest.includes('music box') || rest === 'box' || rest === 'musicbox') {
+                useItem('music box');
+            } else {
+                output("You can't play that.");
+            }
+            break;
+
+        case 'read':
+            if (rest.includes('journal')) {
+                if (game.inventory.includes('journal')) {
+                    output('The journal\'s final entry reads:');
+                    output('"The ghost of Captain Mordecai haunts the sea cave. He lost his love, Eleanor, in the storm. He doesn\'t know that Eleanor survived - she was MY Eleanor, your mother, Marina. She kept her locket with his portrait. The music box plays her favorite song. It might calm his restless spirit."');
+                } else if (rooms.keepers_quarters.items.includes('journal')) {
+                    output("You should take the journal first.");
+                } else {
+                    output("You don't have a journal.");
+                }
+            } else if (rest.includes('notice') || rest.includes('board')) {
+                examineItem('notice board');
+            } else if (rest.includes('paper')) {
+                examineItem('papers');
+            } else {
+                output("You can't read that.");
+            }
+            break;
+
+        case 'unlock':
+            if (rest.includes('door')) {
+                if (game.inventory.includes('key')) {
+                    useItem('key');
+                } else {
+                    output("You need a key.");
+                }
+            } else {
+                output("You can't unlock that.");
+            }
+            break;
+
+        case 'inventory':
+        case 'i':
+        case 'inv':
+            showInventory();
+            break;
+
+        case 'talk':
+            if (rest.startsWith('to ')) {
+                talkTo(rest.substring(3));
+            } else {
+                talkTo(rest);
+            }
+            break;
+
+        case 'ask':
+        case 'speak':
+            talkTo(rest.replace('to ', '').replace('with ', ''));
+            break;
+
+        case 'swim':
+        case 'dive':
+            swim();
+            break;
+
+        case 'restart':
+        case 'reset':
+            restartGame();
+            break;
+
+        case 'lift':
+            if (rest.includes('mat') || rest.includes('doormat')) {
+                examineItem('doormat');
+            } else {
+                output("You can't lift that.");
+            }
+            break;
+
+        case 'pour':
+            if (rest.includes('oil')) {
+                useItem('oil canister');
+            } else {
+                output("Pour what?");
+            }
+            break;
+
+        case 'enter':
+            if (rest.includes('lighthouse') || rest.includes('door')) {
+                moveTo('north');
+            } else if (rest.includes('cave')) {
+                moveTo('north');
+            } else if (rest.includes('shack')) {
+                moveTo('north');
+            } else if (rest.includes('quarters') || rest.includes('room')) {
+                moveTo('east');
+            } else {
+                output("Enter what?");
+            }
+            break;
+
+        case 'climb':
+            if (rest.includes('stair') || rest.includes('up')) {
+                moveTo('up');
+            } else if (rest.includes('down')) {
+                moveTo('down');
+            } else {
+                output("Climb what?");
+            }
+            break;
+
+        case 'trade':
+        case 'give':
+            if (rest.includes('shell') && game.currentRoom === 'fisherman_shack') {
+                takeItem('lantern');
+            } else {
+                output("You can't trade that here.");
+            }
+            break;
+
+        case 'score':
+            output(`Your score is ${game.score} of 100 points in ${game.moves} moves.`);
+            break;
+
+        default:
+            output("I don't understand that command. Type HELP for a list of commands.");
+    }
+}
+
+// ============================================================================
+// GAME START
+// ============================================================================
+
+function startGame() {
+    output('<span class="highlight">═══════════════════════════════════════════════════════</span>');
+    output('<span class="highlight">        THE LIGHTHOUSE OF LOST SOULS</span>');
+    output('<span class="highlight">        A Sierra-Style Adventure Game</span>');
+    output('<span class="highlight">═══════════════════════════════════════════════════════</span>');
+    output('');
+    output('A storm rages over the coastal village of Widow\'s Point. For three nights, the lighthouse has stood dark, and ships have crashed upon the rocks.');
+    output('');
+    output('Your father, the lighthouse keeper, has vanished without a trace.');
+    output('');
+    output('You are MARINA, his daughter. You must find him, uncover the mystery of the haunted lighthouse, and relight the beacon before more lives are lost.');
+    output('');
+    output('<span class="highlight">Type HELP for commands.</span>');
+    output('');
+    look();
+}
+
+// Event Listeners
+parserInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+        const command = parserInput.value.trim();
+        if (command) {
+            output(`<span style="color: ${EGA.LIGHT_CYAN}">▶ ${command}</span>`);
+            parseCommand(command);
+            parserInput.value = '';
+        }
+    }
+});
+
+// Start the game
+startGame();
+    </script>
+</body>
+</html>
